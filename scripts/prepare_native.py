@@ -3,12 +3,39 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
 import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
+
+
+def apply_patch(destination,patch):
+    # Inside a git work tree, git apply resolves patch paths against the
+    # repository root and silently skips every hunk outside the current
+    # directory. The default destination lives under this repository, which
+    # made all four patches no-ops with a successful exit status. Stop
+    # repository discovery at the tree being patched.
+    environment=dict(os.environ)
+    environment['GIT_CEILING_DIRECTORIES']=str(destination.parent)
+    result=subprocess.run(['git','apply','--check','-v',str(patch)],cwd=destination,
+                          env=environment,text=True,capture_output=True)
+    output=result.stdout+result.stderr
+    if result.returncode or 'Skipped patch' in output:
+        raise SystemExit('Patch check failed: '+patch.name+'\n'+output.strip())
+    result=subprocess.run(['git','apply','-v',str(patch)],cwd=destination,
+                          env=environment,text=True,capture_output=True)
+    output=result.stdout+result.stderr
+    if result.returncode or 'Skipped patch' in output:
+        raise SystemExit('Patch application failed: '+patch.name+'\n'+output.strip())
+    # A patch that was skipped never reports an error, so prove it is present
+    # by checking that it can now be reversed.
+    result=subprocess.run(['git','apply','--check','--reverse',str(patch)],cwd=destination,
+                          env=environment,text=True,capture_output=True)
+    if result.returncode:
+        raise SystemExit('Patch was not applied: '+patch.name+'\n'+(result.stdout+result.stderr).strip())
 
 
 def main():
@@ -37,8 +64,7 @@ def main():
                 parser.error('Unexpected source archive link')
             member.name=str(path);source.extract(member,destination)
     for patch in patches:
-        subprocess.run(['git','apply','--check',str(patch)],cwd=destination,check=True)
-        subprocess.run(['git','apply',str(patch)],cwd=destination,check=True)
+        apply_patch(destination,patch)
     print('Pinned source and patches ready: '+str(destination))
 
 

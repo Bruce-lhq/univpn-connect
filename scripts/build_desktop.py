@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import importlib.metadata
+import os
 from pathlib import Path
 import platform
 import plistlib
@@ -31,6 +32,20 @@ def dependency_licenses():
     for source in (Path(sys.base_prefix)/'LICENSE.txt',Path(sys.base_prefix)/'lib/python3.12/LICENSE.txt',Path('/usr/share/doc/python3.12/copyright')):
         if source.is_file():(target/'Python-LICENSE.txt').write_bytes(source.read_bytes());break
     return target
+
+
+def verify_bundled_core(root):
+    """Reject a frozen layout whose native core cannot offer --protocol=univpn."""
+    root=Path(root);cores=[]
+    for directory,_,files in os.walk(root,followlinks=True):
+        if Path(directory).name=='native':
+            cores.extend(Path(directory)/name for name in ('openconnect','openconnect.exe') if name in files)
+    if not cores:raise SystemExit('No bundled OpenConnect core under '+str(root))
+    for core in sorted(set(cores)):
+        result=subprocess.run([str(core),'--version'],text=True,capture_output=True)
+        output=result.stdout+result.stderr
+        if result.returncode or 'univpn' not in output:
+            raise SystemExit('Bundled OpenConnect lacks the univpn protocol: '+str(core)+'\n'+output)
 
 
 def main():
@@ -70,6 +85,9 @@ def main():
         metadata.update(CFBundleShortVersionString=number,CFBundleVersion=number,
                         CFBundleGetInfoString='UniVPN Connect '+__version__)
         info.write_bytes(plistlib.dumps(metadata))
+        # Launching a previous build leaves provenance/Finder metadata that
+        # codesign --deep rejects; rebuilds must still produce a valid bundle.
+        subprocess.run(['xattr','-cr',str(bundle)],check=True)
         subprocess.run(['codesign','--force','--deep','--sign','-',str(bundle)],check=True)
     elif sys.platform=='linux':
         # GTK/WebKit and OS libraries are declared runtime dependencies, not
@@ -80,6 +98,7 @@ def main():
             if not library.name.startswith('libpython'):library.unlink()
         typelibs=internal/'gi_typelibs'
         if typelibs.exists():shutil.rmtree(typelibs)
+    verify_bundled_core(ROOT/'dist/UniVPN Connect.app' if sys.platform=='darwin' else ROOT/'dist/UniVPN Connect')
     print('Built for '+sys.platform+' / '+platform.machine())
 
 

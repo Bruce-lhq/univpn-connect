@@ -1,7 +1,7 @@
 # Building native desktop and CLI packages
 
 Use a fresh source directory. The recipes prepare an exact OpenConnect
-upstream archive, verify its SHA256 and apply the four public patches. No
+upstream archive, verify its SHA256 and apply the five public patches. No
 GitLab account, personal VPN configuration or developer signing account is
 required. Release artifacts must include the matching clean patched source.
 
@@ -84,7 +84,7 @@ python3 -m unittest discover -s tests -v
 node --check univpn_client/ui/app.js
 ```
 
-`build_native.sh` runs six local TLS integration tests and four C tests on
+`build_native.sh` runs eleven local TLS integration tests and four C tests on
 Unix. The integration uses `--script-tun`, not privileged system routing.
 Windows runs the Python management tests but needs separate native mock/TUN
 coverage before compatibility can be claimed.

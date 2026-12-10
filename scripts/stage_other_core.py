@@ -70,8 +70,11 @@ def main():
         shutil.copy2(bundle,target/'ca-bundle.pem');copied[bundle]='ca-bundle.pem'
         for directory in (native_bin.parent/'share/licenses').iterdir():
             if directory.is_dir():shutil.copytree(directory,licenses/directory.name,dirs_exist_ok=True)
+    version=run(str(target/core.name),'--version')
+    if 'univpn' not in version:
+        raise SystemExit('Bundled OpenConnect lacks the univpn protocol:\n'+version)
     metadata={'platform':sys.platform,'architecture':platform.machine(),
-              'version':run(str(target/core.name),'--version'),
+              'version':version,
               'files':{name:hashlib.sha256((target/name).read_bytes()).hexdigest() for name in sorted(copied.values())}}
     (target/'manifest.json').write_text(json.dumps(metadata,indent=2)+'\n');print(metadata['version'])
 

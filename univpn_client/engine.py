@@ -40,6 +40,17 @@ class NativeProcess:
                 self.process.kill(); self.process.wait(timeout=3)
 
 
+def verify_protocol(binary):
+    """Reject a core without --protocol=univpn before asking for elevation."""
+    try:
+        result = subprocess.run([str(binary),'--version'],capture_output=True,text=True,timeout=15)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise RuntimeError('Native core cannot report supported protocols: '+str(exc))
+    output = result.stdout + result.stderr
+    if result.returncode or 'univpn' not in output:
+        raise RuntimeError('Bundled OpenConnect does not support the univpn protocol')
+
+
 def command_for(binary, profile, account, route_script):
     binary, route_script = Path(binary).resolve(),Path(route_script).resolve()
     if not binary.is_file() or not route_script.is_file():
@@ -101,6 +112,7 @@ class ConnectionController:
                         self._log(line,password)
                         lower = line.lower()
                         permanent |= any(word in lower for word in ('authentication failed (-1)',
+                            'unknown vpn protocol','does not support the univpn protocol','protocol negotiation failed',
                             'certificate verification failed','certificate verify failed','server ssl certificate','cookie was rejected',
                             'permission denied','operation not permitted','authorization was cancelled',
                             'authorization timed out','network command failed'))

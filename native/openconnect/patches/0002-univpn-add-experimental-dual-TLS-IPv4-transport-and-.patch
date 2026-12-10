@@ -219,7 +219,7 @@ index 4314a17..65851b3 100644
 +EXTRA_DIST += univpn-integration.py
 diff --git a/tests/univpn-codec.c b/tests/univpn-codec.c
 new file mode 100644
-index 0000000..4dd5c87
+index 0000000..4758546
 --- /dev/null
 +++ b/tests/univpn-codec.c
 @@ -0,0 +1,25 @@
@@ -236,7 +236,7 @@ index 0000000..4dd5c87
 +	unsigned char route[] = {10,0,0,0,8};
 +	for (int i = 0; i < 8; i++) assert(uv_header(h,i,&cmd,&len) == 0);
 +	assert(uv_header(h,8,&cmd,&len) == 1 && cmd == 0x66 && len == 65535);
-+	h[4] = 2; assert(uv_header(h,8,&cmd,&len) == -1);
++	h[4] = 2; assert(uv_header(h,8,&cmd,&len) == 1);
 +	pos = 0; assert(uv_tlv(t,6,&pos,&type,&value,&len) == 1);
 +	assert(type == 99 && len == 2 && value[1] == 43);
 +	assert(uv_tlv(t,6,&pos,&type,&value,&len) == 0);
@@ -513,10 +513,10 @@ index 0000000..25cc84f
 +    unittest.main(verbosity=2)
 diff --git a/univpn-codec.h b/univpn-codec.h
 new file mode 100644
-index 0000000..afca11d
+index 0000000..173b0e4
 --- /dev/null
 +++ b/univpn-codec.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,49 @@
 +/* UniVPN wire bounds shared by the client and standalone tests.
 + * Copyright (C) 2026 UniVPN Connect contributors. LGPL-2.1-or-later. */
 +#ifndef OPENCONNECT_UNIVPN_CODEC_H
@@ -534,7 +534,9 @@ index 0000000..afca11d
 +static inline int uv_header(const unsigned char *p, size_t n, unsigned *cmd, unsigned *len)
 +{
 +	if (n < UV_HEADER) return 0;
-+	if (memcmp(p, "\xc1\x92\xa4\xd6\x01", 5)) return -1;
++	/* The reference forwarder matches the four-byte magic only; gateways
++	 * have been observed returning a different version byte. */
++	if (memcmp(p, "\xc1\x92\xa4\xd6", 4)) return -1;
 +	*cmd = p[5]; *len = uv_be16(p + 6);
 +	return 1;
 +}
@@ -566,10 +568,10 @@ index 0000000..afca11d
 +#endif
 diff --git a/univpn.c b/univpn.c
 new file mode 100644
-index 0000000..5809809
+index 0000000..0f36a07
 --- /dev/null
 +++ b/univpn.c
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,368 @@
 +/* Experimental Huawei UniVPN IPv4 over two TLS channels.
 + * Copyright (C) 2026 UniVPN Connect contributors. LGPL-2.1-or-later.
 + * Wire observations are documented in www/huawei.xml. */
@@ -659,7 +661,13 @@ index 0000000..5809809
 +		c->rxused += n;
 +		if (c->rxused != c->rxwant) continue;
 +		if (c->rxwant == UV_HEADER) {
-+			if (uv_header(c->rx, c->rxused, &cmd, &len) != 1) return -EINVAL;
++			if (uv_header(c->rx, c->rxused, &cmd, &len) != 1) {
++				vpn_progress(tls, PRG_ERR,
++					     "UniVPN invalid response header %02x %02x %02x %02x %02x %02x %02x %02x\n",
++					     c->rx[0], c->rx[1], c->rx[2], c->rx[3],
++					     c->rx[4], c->rx[5], c->rx[6], c->rx[7]);
++				return -EINVAL;
++			}
 +			c->rxwant += len;
 +		}
 +		if (c->rxused == c->rxwant) return 1;
@@ -684,7 +692,12 @@ index 0000000..5809809
 +		if (ret) return ret;
 +	}
 +	if (ret < 0) return ret;
-+	return c->rx[5] == expected ? 0 : -EINVAL;
++	if (c->rx[5] != expected) {
++		vpn_progress(owner, PRG_ERR, "UniVPN unexpected response command %u (expected %u, payload length %u)\n",
++			     c->rx[5], expected, c->rxwant - UV_HEADER);
++		return -EINVAL;
++	}
++	return 0;
 +}
 +static void uv_escape(struct oc_text_buf *b, const char *value)
 +{
@@ -773,8 +786,13 @@ index 0000000..5809809
 +	store_be16(first + 12, 29); store_be16(first + 14, 324);
 +	memcpy(first + 80, domain, strlen(domain)); first[337] = 1;
 +	memcpy(s->control.tx, first, sizeof(first)); s->control.txused = sizeof(first);
-+	ret = uv_exchange(v, v, &s->control, 0); if (ret) goto out;
-+	if (s->control.rxused != 12 || load_be32(s->control.rx + 8)) { ret = -EINVAL; goto out; }
++	ret = uv_exchange(v, v, &s->control, 0);
++	if (ret) { vpn_progress(v, PRG_ERR, "UniVPN initial handshake exchange failed (%d)\n", ret); goto out; }
++	if (s->control.rxused != 12 || load_be32(s->control.rx + 8)) {
++		vpn_progress(v, PRG_ERR, "UniVPN initial handshake rejected (payload length %u, status %u)\n",
++			     s->control.rxused - UV_HEADER, s->control.rxused >= 12 ? load_be32(s->control.rx + 8) : 0);
++		ret = -EINVAL; goto out;
++	}
 +	uv_consumed(&s->control);
 +	b = buf_alloc(); if (!b) { ret = -ENOMEM; goto out; }
 +	buf_append_bytes(b, domain, strlen(domain)); buf_append_zeroes(b, 260 - strlen(domain));
@@ -785,20 +803,32 @@ index 0000000..5809809
 +	ret = uv_frame(&s->control, 1, b->data, b->pos); if (ret) goto out;
 +	clear_mem(b->data, b->pos); buf_free(b); b = NULL;
 +	free_auth_form(form); form = NULL;
-+	ret = uv_exchange(v, v, &s->control, 1); if (ret) goto out;
-+	if (s->control.rxused < 16) { ret = -EINVAL; goto out; }
-+	if (load_be32(s->control.rx + 8)) { ret = -EPERM; goto out; }
++	ret = uv_exchange(v, v, &s->control, 1);
++	if (ret) { vpn_progress(v, PRG_ERR, "UniVPN authentication exchange failed (%d)\n", ret); goto out; }
++	if (s->control.rxused < 16) {
++		vpn_progress(v, PRG_ERR, "UniVPN authentication response is too short (payload length %u)\n",
++			     s->control.rxused - UV_HEADER);
++		ret = -EINVAL; goto out;
++	}
++	if (load_be32(s->control.rx + 8)) {
++		vpn_progress(v, PRG_ERR, "UniVPN server rejected authentication (status %u)\n", load_be32(s->control.rx + 8));
++		ret = -EPERM; goto out;
++	}
 +	pos = 8;
 +	while ((ret = uv_tlv(s->control.rx + 8, s->control.rxused - 8, &pos, &type, &value, &len)) > 0) {
 +		if (type == 3) { if (len != 32 || found) { ret = -EINVAL; goto out; } memcpy(s->token, value, 32); found = 1; }
 +	}
-+	if (ret < 0 || !found) { ret = -EINVAL; goto out; }
++	if (ret < 0 || !found) {
++		vpn_progress(v, PRG_ERR, "UniVPN authentication response has no session token\n");
++		ret = -EINVAL; goto out;
++	}
 +	uv_consumed(&s->control);
 +	ret = uv_frame(&s->control, 3, s->token, 32); if (ret) goto out;
 +	ret = uv_exchange(v, v, &s->control, 3); if (ret) goto out;
-+	ret = uv_vip(v, s->control.rx + 8, s->control.rxused - 8); if (ret) goto out;
++	ret = uv_vip(v, s->control.rx + 8, s->control.rxused - 8);
++	if (ret) { vpn_progress(v, PRG_ERR, "UniVPN address configuration rejected (%d, payload length %u)\n", ret, s->control.rxused - UV_HEADER); goto out; }
 +	uv_consumed(&s->control);
-+	if (!openconnect_get_peer_cert_hash(v)) { ret = -EPERM; goto out; }
++	if (!openconnect_get_peer_cert_hash(v)) { vpn_progress(v, PRG_ERR, "UniVPN cannot bind the data channel to the control certificate\n"); ret = -EPERM; goto out; }
 +	s->peer_hash = strdup(openconnect_get_peer_cert_hash(v));
 +	if (!s->peer_hash) { ret = -ENOMEM; goto out; }
 +	/* This token is meaningful only while its authenticated control channel is open. */
