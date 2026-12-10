@@ -128,3 +128,15 @@ typelibs and declares the corresponding runtime dependencies. Its frozen CLI
 service/status/shutdown passed again after removal. Binding source archives
 (PyGObject/pycairo on Linux, PyObjC core on Mac) and source SHA256 manifests
 are included; verified upstream source archives remain unchanged.
+
+## Legacy gateway generation support — 2026-12-10
+
+A second gateway generation uses 16-byte legacy frames (`FE FC EF BE C1 92 A4 D6`),
+an HTTPS `netextensionlogin.html` login that returns the session user ID, ACL and
+REQVIP exchanges on one TLS channel, command `0x02` IPv4 data, command `0x07`
+keepalives and IP/TCP NOP padding for packets of 40 bytes or less. The
+implementation follows the published UniSpoke protocol notes and was validated
+against a local loopback mock gateway only: five legacy integration tests cover
+successful login, rejected login, an unexpected login reply, an IPv4 packet
+round-trip and short-packet padding. No live legacy gateway was contacted from
+this build environment. The V1 integration suite continues to pass.

@@ -30,7 +30,12 @@ sh autogen.sh
 make -j4 P11KIT_LIBS=
 case "$(uname -s)" in
     MINGW*|MSYS*) ;; # Windows integration needs its real socket/TUN environment.
-    *) if [ -f tests/univpn-integration.py ]; then
+    *) # Fail immediately when the patch series did not reach the compiler.
+       if ! ./openconnect --version | grep -q univpn; then
+           echo "Built OpenConnect lacks the univpn protocol; check prepare_native.py" >&2
+           exit 1
+       fi
+       if [ -f tests/univpn-integration.py ]; then
            python3 tests/univpn-integration.py ./openconnect
        fi
        if [ -f tests/univpn-codec.c ]; then

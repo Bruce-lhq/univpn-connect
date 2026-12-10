@@ -8,6 +8,13 @@ This does **not** relicense the bundled VPN core or any third-party runtime.
   and a matching, patched source archive. The separate executable and dynamic
   `libopenconnect` are replaceable; they are not statically incorporated into
   the Python manager.
+- Huawei/Leagsoft UniVPN protocol references: Legacy gateway behaviour was
+  cross-checked against [UniSpoke](https://github.com/NixaVulpi/UniSpoke)
+  (MIT, Copyright © 2026 NixaVulpi) and a public
+  [52pojie reverse-engineering write-up](https://www.52pojie.cn/thread-2134524-1-1.html).
+  No source code from either was copied; `univpn.c` is an independent C
+  implementation. The upstream investigation is tracked in OpenConnect
+  issue #603.
 - OpenSSL: Apache-2.0. macOS and Windows bundles include dynamically linked
   libraries and a license notice. Record the exact build version in the
   native manifest; obtain the corresponding source from the official OpenSSL

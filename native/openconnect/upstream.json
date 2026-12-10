@@ -6,6 +6,7 @@
     "0001-www-document-initial-Huawei-UniVPN-protocol-observat.patch",
     "0002-univpn-add-experimental-dual-TLS-IPv4-transport-and-.patch",
     "0003-univpn-align-child-TLS-protocol-and-document-validat.patch",
-    "0004-univpn-register-control-socket-with-epoll-before-mon.patch"
+    "0004-univpn-register-control-socket-with-epoll-before-mon.patch",
+    "0005-univpn-add-legacy-gateway-generation-support.patch"
   ]
 }

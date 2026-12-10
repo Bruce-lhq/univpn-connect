@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 
+ROOT=Path(__file__).resolve().parents[1]
+
 
 def run(*command):
     return subprocess.check_output(command,text=True).strip()
@@ -39,8 +41,11 @@ def main():
         for dependency in dependencies(original):
             if dependency.startswith(('/usr/lib/','/System/')):continue
             if dependency==str(original):continue
-            candidate=Path(dependency)
-            if not candidate.exists():candidate=source/'.libs'/candidate.name
+            # Prefer the library just built in this tree. The executable's
+            # recorded install name can point at an absolute prefix; copying
+            # that path would silently bundle an unrelated system build.
+            candidate=source/'.libs'/Path(dependency).name
+            if not candidate.exists():candidate=Path(dependency)
             if not candidate.exists():raise RuntimeError('Unresolved library: '+dependency)
             links[output].append((dependency,candidate.resolve()))
             todo.append(candidate)
@@ -54,7 +59,10 @@ def main():
     shutil.copy2(args.openssl_license,licenses/'OpenSSL-Apache-2.0.txt')
     if (source/'json/LICENSE').exists():shutil.copy2(source/'json/LICENSE',licenses/'OpenConnect-json.txt')
     version=run(str(target/'openconnect'),'--version')
-    manifest={'upstream_commit':run('git','-C',str(source),'rev-parse','HEAD'),
+    if 'univpn' not in version:
+        raise SystemExit('Bundled OpenConnect lacks the univpn protocol:\n'+version)
+    pin=json.loads((ROOT/'native/openconnect/upstream.json').read_text())
+    manifest={'upstream_commit':pin['commit'],
               'platform':'macos','architecture':run('uname','-m'),'version':version,
               'files':{name:hashlib.sha256((target/name).read_bytes()).hexdigest() for name in sorted(copied.values())}}
     (target/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')

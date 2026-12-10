@@ -1,8 +1,10 @@
 import tempfile,time,unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 from univpn_client.profiles import ProfileStore
 from univpn_client.credentials import CredentialStore
-from univpn_client.engine import ConnectionController
+from univpn_client.engine import ConnectionController,verify_protocol
 from tests.test_credentials import MemoryKeychain
 
 class FakeProcess:
@@ -45,6 +47,22 @@ class ControllerTest(unittest.TestCase):
     def test_missing_password_fails_without_launch(self):
         self.creds.delete(self.account['id']);calls=[]
         self.start(lambda *_:calls.append(1));self.wait('failed');self.assertEqual(calls,[])
+    def test_unknown_protocol_does_not_retry(self):
+        calls=[]
+        def runner(*_):calls.append(1);return FakeProcess(["Unknown VPN protocol 'univpn'"])
+        c=self.start(runner);self.wait('failed');self.assertEqual(calls,[1])
+    def test_protocol_negotiation_failure_does_not_retry(self):
+        calls=[]
+        def runner(*_):calls.append(1);return FakeProcess(["UniVPN protocol negotiation failed (-22)"])
+        c=self.start(runner);self.wait('failed');self.assertEqual(calls,[1])
+    def test_protocol_preflight_rejects_unsupported_core(self):
+        unsupported=SimpleNamespace(returncode=0,stdout='Supported protocols: cisco\n',stderr='')
+        with patch('univpn_client.engine.subprocess.run',return_value=unsupported):
+            with self.assertRaisesRegex(RuntimeError,'does not support the univpn protocol'):
+                verify_protocol('core')
+        supported=SimpleNamespace(returncode=0,stdout='Supported protocols: cisco, univpn\n',stderr='')
+        with patch('univpn_client.engine.subprocess.run',return_value=supported):
+            verify_protocol('core')
     def test_certificate_failure_does_not_retry(self):
         calls=[]
         def runner(*_):

@@ -12,6 +12,7 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from univpn_forward import __version__
+from scripts.build_desktop import verify_bundled_core
 from scripts.sanitize_archives import neutral_member
 
 
@@ -21,7 +22,9 @@ def main():
     name='univpn-connect-'+__version__+'-'+system+'-'+machine
     executable=output/'UniVPN Connect';release=output/'packages';release.mkdir(exist_ok=True)
     if not executable.is_dir():raise SystemExit('Build desktop first')
+    verify_bundled_core(executable)
     if sys.platform=='darwin':
+        verify_bundled_core(output/'UniVPN Connect.app')
         app=output/'UniVPN Connect.app';layout=ROOT/'build/dmg';layout.mkdir(parents=True,exist_ok=True)
         staged=layout/app.name
         if staged.exists():shutil.rmtree(staged)
@@ -29,8 +32,9 @@ def main():
         shortcut=layout/'Applications'
         if not shortcut.exists():shortcut.symlink_to('/Applications')
         target=release/(name+'.dmg');target.unlink(missing_ok=True)
-        subprocess.run(['hdiutil','create','-volname','UniVPN Connect','-srcfolder',str(layout),
+        subprocess.run(['hdiutil','create','-ov','-volname','UniVPN Connect','-srcfolder',str(layout),
                         '-format','UDZO',str(target)],check=True)
+        if not target.is_file():raise SystemExit('DMG was not created at '+str(target))
         with tarfile.open(release/(name+'-cli.tar.gz'),'w:gz') as archive:
             archive.add(executable,arcname='univpn-connect',filter=neutral_member)
     elif sys.platform=='win32':

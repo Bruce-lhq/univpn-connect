@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Fail the native build when any pinned OpenConnect patch is skipped or the
+  compiled core does not advertise the `univpn` protocol; check the same
+  property at staging, freeze and packaging time. Stop `git apply` from
+  silently treating the in-repository build tree as repository-root paths.
+- Add Legacy gateway-generation support alongside the existing V1 path:
+  16-byte frames, HTTPS `netextensionlogin.html` authentication, ACL and
+  REQVIP exchanges, a single TLS data plane, command `0x07` keepalives and
+  padding for IPv4 packets of 40 bytes or less.
+- Treat protocol negotiation failures as non-retryable and preflight the
+  bundled core before requesting OS authorization, avoiding repeated
+  administrator prompts for an incompatible bundle.
+- Harden macOS rebuild signing and reject stale suffixed DMG output.
+
 ## 0.2.0 — 2026-10-09
 
 Native client preview; not a universal VPN compatibility claim.

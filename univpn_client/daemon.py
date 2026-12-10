@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 from . import __version__
 from .credentials import CredentialStore
-from .engine import ConnectionController,NativeProcess,command_for
+from .engine import ConnectionController,NativeProcess,command_for,verify_protocol
 from .platforms import AuthorizedProcess
 from .profiles import ProfileStore,config_directory,account
 from .service import serve
@@ -55,6 +55,7 @@ def main():
         if args.core or args.route_script:
             return NativeProcess(command_for(core,p,a,script),password)
         command_for(core,p,a,script) # Fail before authorization when the bundle is missing.
+        verify_protocol(core)        # Never request elevation for a core that cannot run this protocol.
         return AuthorizedProcess(p,a,password)
     controller=ConnectionController(store,credentials,runner)
     try:serve(API(store,credentials,controller),root)
